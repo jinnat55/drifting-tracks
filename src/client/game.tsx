@@ -166,6 +166,7 @@ type VisitorData =
 const Visitor = () => {
   const [v, setV] = useState<VisitorData | null>(null);
   const [voted, setVoted] = useState(false);
+  const [voteErr, setVoteErr] = useState<string | null>(null);
   useEffect(() => {
     fetch('/api/visitor').then((r) => r.json()).then((j) => setV(j as VisitorData)).catch(() => setV({ available: false }));
   }, []);
@@ -184,15 +185,21 @@ const Visitor = () => {
               <button
                 key={k}
                 disabled={voted}
-                className="rounded-full bg-slate-100 px-3 py-1 disabled:opacity-50"
+                className={`rounded-full border px-4 py-1 font-medium ${voted ? 'border-slate-200 bg-slate-100 text-slate-400' : 'border-slate-400 bg-white text-slate-800 active:bg-orange-100'}`}
                 onClick={async () => {
-                  await post('/api/visitor/rate', { vote: k });
-                  setVoted(true);
+                  const r = await post('/api/visitor/rate', { vote: k });
+                  if (r.ok) {
+                    setVoted(true);
+                    setVoteErr(null);
+                  } else {
+                    setVoteErr('Could not save your vote. Try again.');
+                  }
                 }}
               >
                 {k === 'clear' ? 'Clear' : 'Murky'}
               </button>
             ))}
+            {voteErr && <p className="w-full text-red-700">{voteErr}</p>}
           </div>
         )}
       </Reader>
