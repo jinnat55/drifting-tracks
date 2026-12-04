@@ -26,8 +26,8 @@ export const SIGNATURE: Record<Species, Signature> = {
 
 // Hare and mouse share gait; they differ by print size (hare far larger).
 export const PRINT_SIZE: Record<Species, number> = {
-  fox: 5,
-  cat: 3.5,
+  fox: 6,
+  cat: 4.6,
   deer: 7,
   hare: 5.6,
   mouse: 2.3,

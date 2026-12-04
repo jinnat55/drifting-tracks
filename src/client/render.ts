@@ -31,37 +31,50 @@ const blob = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, r
   ctx.fill();
 };
 
+const teardrop = (ctx: CanvasRenderingContext2D, side: number, s: number) => {
+  // one hoof half: pointed tip forward (+x), rounded heel, flat inner edge toward the split
+  const gap = s * 0.09;
+  ctx.beginPath();
+  ctx.moveTo(s * 1.15, side * gap);
+  ctx.bezierCurveTo(s * 0.5, side * (gap + s * 0.2), s * 0.05, side * (gap + s * 0.62), -s * 0.55, side * (gap + s * 0.55));
+  ctx.bezierCurveTo(-s * 0.95, side * (gap + s * 0.48), -s * 0.95, side * gap, -s * 0.6, side * gap);
+  ctx.bezierCurveTo(-s * 0.1, side * gap, s * 0.6, side * gap, s * 1.15, side * gap);
+  ctx.closePath();
+  ctx.fill();
+};
+
 const stampShape = (ctx: CanvasRenderingContext2D, t: PT, p: Print, s: number) => {
   const sig = t.signature;
   if (sig.shape === 'cloven') {
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(s * 1.1, side * s * 0.12);
-      ctx.quadraticCurveTo(-s * 0.2, side * s * 0.75, -s * 0.9, side * s * 0.45);
-      ctx.quadraticCurveTo(-s * 0.7, side * s * 0.05, s * 1.1, side * s * 0.12);
-      ctx.fill();
-    }
+    teardrop(ctx, -1, s);
+    teardrop(ctx, 1, s);
   } else if (sig.shape === 'long') {
-    if (p.kind === 'hind') blob(ctx, 0, 0, s * 1.2, s * 0.45);
-    else blob(ctx, 0, 0, s * 0.45, s * 0.4);
+    if (p.kind === 'hind') {
+      blob(ctx, 0, 0, s * 1.25, s * 0.5);
+      blob(ctx, s * 1.1, 0, s * 0.28, s * 0.3);
+    } else blob(ctx, 0, 0, s * 0.5, s * 0.45);
   } else if (sig.shape === 'oval') {
-    blob(ctx, -s * 0.2, 0, s * 0.55, s * 0.5);
+    // fox: narrow oval heel pad, four toes in a tight forward arc, claws beyond
+    blob(ctx, -s * 0.35, 0, s * 0.5, s * 0.38);
     for (let i = 0; i < 4; i++) {
-      const a = -0.9 + i * 0.6;
-      blob(ctx, s * 0.6 * Math.cos(a), s * 0.75 * Math.sin(a), s * 0.2, s * 0.22);
+      const a = -0.75 + i * 0.5;
+      blob(ctx, s * 0.5 * Math.cos(a) + s * 0.1, s * 0.62 * Math.sin(a), s * 0.22, s * 0.2);
     }
   } else {
-    blob(ctx, -s * 0.1, 0, s * 0.5, s * 0.5);
+    // cat: round print, three-lobed heel pad and four round toes, no claws
+    blob(ctx, -s * 0.25, 0, s * 0.42, s * 0.5);
+    blob(ctx, -s * 0.55, -s * 0.3, s * 0.2, s * 0.2);
+    blob(ctx, -s * 0.55, s * 0.3, s * 0.2, s * 0.2);
     for (let i = 0; i < 4; i++) {
-      const a = -0.9 + i * 0.6;
-      blob(ctx, s * 0.62 * Math.cos(a), s * 0.7 * Math.sin(a), s * 0.2, s * 0.2);
+      const a = -1.0 + i * 0.67;
+      blob(ctx, s * 0.62 * Math.cos(a) + s * 0.2, s * 0.8 * Math.sin(a), s * 0.25, s * 0.25);
     }
   }
   if (sig.claws) {
-    ctx.fillStyle = 'rgba(30,45,70,0.85)';
+    ctx.fillStyle = 'rgba(30,45,70,0.9)';
     for (let i = 0; i < 4; i++) {
-      const a = -0.9 + i * 0.6;
-      blob(ctx, s * 0.95 * Math.cos(a), s * 1.0 * Math.sin(a), s * 0.07, s * 0.07);
+      const a = -0.75 + i * 0.5;
+      blob(ctx, s * 0.5 * Math.cos(a) + s * 0.1 + s * 0.38, s * 0.62 * Math.sin(a) * 1.15, s * 0.09, s * 0.05);
     }
   }
 };
