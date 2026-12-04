@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateScene, solveScene, toPublic, answerOf, scoreGuess, countOrders, dailySeed, makeRng } from './engine.ts';
+import { generateScene, solveScene, toPublic, answerOf, scoreGuess, countOrders, dailySeed, makeRng, rangerTrail } from './engine.ts';
 
 test('same seed gives identical scene', () => {
   assert.deepEqual(generateScene('2026-12-05'), generateScene('2026-12-05'));
@@ -77,4 +77,12 @@ test('visitor trail: rejects bad input, accepts crossing trail with unique answe
 test('visitor trail that crosses nothing is rejected', () => {
   const r = composeVisitorScene('v-none', { species: 'cat', points: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 60, y: 2 }] });
   assert.equal(r.ok, false);
+});
+
+test('ranger trail is solvable for many days', () => {
+  for (let d = 1; d <= 60; d++) {
+    const day = `2026-12-${String(d).padStart(2, '0')}`;
+    const r = rangerTrail(day);
+    assert.equal(composeVisitorScene(`ugc:${r.id}`, r.trail).ok, true);
+  }
 });

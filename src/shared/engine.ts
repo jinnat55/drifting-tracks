@@ -389,3 +389,21 @@ export const composeVisitorScene = (seed: string, user: UserTrail): ComposeResul
   }
   return { ok: false, reason: 'Make the trail cross another one so the order can be read.' };
 };
+
+// A house trail used when no player left one yesterday, so the Visitor tab is never empty.
+// Deterministic per day; always passes the same solver gate as player trails.
+export const rangerTrail = (day: string): { id: string; trail: UserTrail } => {
+  for (let salt = 0; salt < 400; salt++) {
+    const rng = makeRng(`ranger:${day}:${salt}`);
+    const species = ALL_SPECIES[Math.floor(rng.next() * ALL_SPECIES.length)] as Species;
+    const pts: Pt[] = [
+      { x: 8 + rng.next() * 20, y: 10 + rng.next() * 80 },
+      { x: 40 + rng.next() * 20, y: 20 + rng.next() * 60 },
+      { x: 72 + rng.next() * 20, y: 10 + rng.next() * 80 },
+    ];
+    const trail: UserTrail = { species, points: pts };
+    const id = `ranger:${day}:${salt}`;
+    if (composeVisitorScene(`ugc:${id}`, trail).ok) return { id, trail };
+  }
+  throw new Error('no ranger trail');
+};

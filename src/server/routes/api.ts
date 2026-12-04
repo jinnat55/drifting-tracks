@@ -7,6 +7,7 @@ import {
   generateScene,
   composeVisitorScene,
   hashSeed,
+  rangerTrail,
   scoreGuess,
   toPublic,
   type Species,
@@ -151,7 +152,10 @@ api.post('/trail/submit', async (c) => {
 const visitorFor = async (day: string): Promise<Stored | null> => {
   const all = await redis.hGetAll(`ugc:${dayBefore(day)}`);
   const names = Object.keys(all).sort();
-  if (names.length === 0) return null;
+  if (names.length === 0) {
+    const r = rangerTrail(day);
+    return { id: r.id, author: 'the trail ranger', trail: r.trail, day };
+  }
   const pick = names[hashSeed(day) % names.length] as string;
   const raw = all[pick];
   if (!raw) return null;

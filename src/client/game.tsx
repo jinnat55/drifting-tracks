@@ -174,7 +174,7 @@ const Visitor = () => {
   const played = v.played ? { ...v.played, answer: v.answer } : null;
   return (
     <div>
-      <p className="mb-2 text-sm text-slate-600">A trail made by another player.</p>
+      <p className="mb-2 text-sm text-slate-600">A trail left by another player (or the park ranger on quiet days).</p>
       <Reader scene={v.scene} played={played} submitUrl="/api/visitor/guess">
         {() => (
           <div className="mt-2 flex items-center gap-2">
