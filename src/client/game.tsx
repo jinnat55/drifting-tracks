@@ -12,7 +12,7 @@ const LABEL: Record<Species, string> = { fox: 'Fox', cat: 'Cat', deer: 'Deer', h
 const OPTIONS: Species[] = ['fox', 'cat', 'deer', 'hare', 'mouse'];
 
 type Board = { name: string; score: number }[];
-type Verdict = { score: number; speciesCorrect: number; orderCorrect: boolean; answer: Answer | null; streak?: number; top?: Board };
+type Verdict = { score: number; speciesCorrect: number; orderCorrect: boolean; answer: Answer | null; streak?: number; top?: Board; author?: string | null };
 
 const post = async (url: string, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> => {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -73,7 +73,7 @@ const Reader = ({
       return;
     }
     const j = r.json as unknown as GuessResponse;
-    setVerdict({ score: j.score, speciesCorrect: j.speciesCorrect, orderCorrect: j.orderCorrect, answer: j.answer, streak: j.streak, top: j.top });
+    setVerdict({ score: j.score, speciesCorrect: j.speciesCorrect, orderCorrect: j.orderCorrect, answer: j.answer, streak: j.streak, top: j.top, author: (j as { author?: string }).author ?? null });
     void trackEnd(j.score, j.speciesCorrect === n && j.orderCorrect);
   }, [species, order, submitUrl, n]);
 
@@ -176,9 +176,10 @@ const Visitor = () => {
     <div>
       <p className="mb-2 text-sm text-slate-600">A trail left by another player (or the park ranger on quiet days).</p>
       <Reader scene={v.scene} played={played} submitUrl="/api/visitor/guess">
-        {() => (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="text-slate-600">Was it readable?</span>
+        {(vd) => (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {(vd.author ?? v.author) && <p className="w-full text-slate-600">Left by {vd.author ?? v.author}.</p>}
+            <span className="text-slate-600">{voted ? 'Thanks, noted.' : 'Was it readable?'}</span>
             {(['clear', 'murky'] as const).map((k) => (
               <button
                 key={k}
