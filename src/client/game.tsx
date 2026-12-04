@@ -11,7 +11,8 @@ import { trackAction, trackEnd, trackReady, trackStart } from './track';
 const LABEL: Record<Species, string> = { fox: 'Fox', cat: 'Cat', deer: 'Deer', hare: 'Hare', mouse: 'Mouse' };
 const OPTIONS: Species[] = ['fox', 'cat', 'deer', 'hare', 'mouse'];
 
-type Verdict = { score: number; speciesCorrect: number; orderCorrect: boolean; answer: Answer | null; extra?: string };
+type Board = { name: string; score: number }[];
+type Verdict = { score: number; speciesCorrect: number; orderCorrect: boolean; answer: Answer | null; streak?: number; top?: Board };
 
 const post = async (url: string, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> => {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -72,7 +73,7 @@ const Reader = ({
       return;
     }
     const j = r.json as unknown as GuessResponse;
-    setVerdict({ score: j.score, speciesCorrect: j.speciesCorrect, orderCorrect: j.orderCorrect, answer: j.answer });
+    setVerdict({ score: j.score, speciesCorrect: j.speciesCorrect, orderCorrect: j.orderCorrect, answer: j.answer, streak: j.streak, top: j.top });
     void trackEnd(j.score, j.speciesCorrect === n && j.orderCorrect);
   }, [species, order, submitUrl, n]);
 
@@ -135,13 +136,21 @@ const Reader = ({
 };
 
 const Today = ({ data }: { data: InitResponse }) => (
-  <Reader scene={data.scene} played={data.played ? { ...data.played, answer: data.played.answer } : null} submitUrl="/api/guess">
-    {() => (
+  <Reader
+    scene={data.scene}
+    played={data.played ? { ...data.played, answer: data.played.answer, streak: data.streak, top: data.top } : null}
+    submitUrl="/api/guess"
+  >
+    {(v) => (
       <div className="mt-2">
-        <p className="text-slate-600">Streak: {data.streak}+ day(s). New tracks every day.</p>
-        {data.top.map((r) => (
+        <p className="text-slate-600">
+          Streak: {v.streak ?? data.streak} day{(v.streak ?? data.streak) === 1 ? '' : 's'}. New tracks every day.
+        </p>
+        {(v.top ?? data.top).map((r, i) => (
           <div key={r.name} className="flex justify-between">
-            <span>u/{r.name}</span>
+            <span>
+              {i + 1}. u/{r.name}
+            </span>
             <span>{r.score}</span>
           </div>
         ))}
