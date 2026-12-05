@@ -4,26 +4,72 @@ import type { ReactNode } from 'react';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Answer, PublicScene, Species } from '../shared/engine';
-import type { GuessResponse, InitResponse } from '../shared/api';
+import type { BoardRow, Fooled, GuessResponse, InitResponse } from '../shared/api';
 import { drawScene } from './render';
+import * as sfx from './sfx';
 import { trackAction, trackEnd, trackReady, trackStart } from './track';
 
 const LABEL: Record<Species, string> = { fox: 'Fox', cat: 'Cat', deer: 'Deer', hare: 'Hare', mouse: 'Mouse' };
 const OPTIONS: Species[] = ['fox', 'cat', 'deer', 'hare', 'mouse'];
 
-type Board = { name: string; score: number }[];
-type Verdict = { score: number; speciesCorrect: number; orderCorrect: boolean; answer: Answer | null; streak?: number; top?: Board; author?: string | null };
+type Board = BoardRow[];
+type Verdict = { score: number; speciesCorrect: number; orderCorrect: boolean; answer: Answer | null; streak?: number; top?: Board; author?: string | null; fooled?: Fooled | null; flair?: string | null };
 
 const post = async (url: string, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> => {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { ok: r.ok, status: r.status, json: (await r.json()) as Record<string, unknown> };
 };
 
-const SceneCanvas = ({ scene, sel, onPick }: { scene: PublicScene; sel: number | null; onPick?: (id: number) => void }) => {
+const SceneCanvas = ({
+  scene,
+  sel,
+  onPick,
+  reveal,
+  onRevealDone,
+}: {
+  scene: PublicScene;
+  sel: number | null;
+  onPick?: (id: number) => void;
+  reveal?: number[] | null;
+  onRevealDone?: () => void;
+}) => {
   const ref = useRef<HTMLCanvasElement>(null);
+  const doneRef = useRef(onRevealDone);
   useEffect(() => {
-    if (ref.current) drawScene(ref.current, scene, sel);
-  }, [scene, sel]);
+    doneRef.current = onRevealDone;
+  }, [onRevealDone]);
+
+  useEffect(() => {
+    if (!reveal && ref.current) drawScene(ref.current, scene, sel);
+  }, [scene, sel, reveal]);
+
+  useEffect(() => {
+    const cv = ref.current;
+    if (!reveal || !cv) return;
+    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      drawScene(cv, scene, null);
+      doneRef.current?.();
+      return;
+    }
+    let raf = 0;
+    let lastSteps = 0;
+    const t0 = performance.now();
+    const frame = (now: number) => {
+      const r = drawScene(cv, scene, null, { order: reveal, t: now - t0 });
+      if (r.steps > lastSteps) {
+        sfx.step();
+        lastSteps = r.steps;
+      }
+      if (r.done) {
+        doneRef.current?.();
+        return;
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [scene, reveal]);
+
   return (
     <canvas
       ref={ref}
@@ -31,7 +77,7 @@ const SceneCanvas = ({ scene, sel, onPick }: { scene: PublicScene; sel: number |
       height={560}
       className="w-full rounded-xl shadow-md"
       onClick={(e) => {
-        if (!onPick) return;
+        if (!onPick || reveal) return;
         const rect = e.currentTarget.getBoundingClientRect();
         const x = ((e.clientX - rect.left) / rect.width) * scene.width;
         const y = ((e.clientY - rect.top) / rect.height) * scene.height;
@@ -64,6 +110,8 @@ const Reader = ({
   const [sel, setSel] = useState<number | null>(null);
   const [verdict, setVerdict] = useState<Verdict | null>(played);
   const [msg, setMsg] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const goodRef = useRef(false);
   const ready = species.every((s) => s !== null) && order.length === n;
 
   const submit = useCallback(async () => {
@@ -73,13 +121,29 @@ const Reader = ({
       return;
     }
     const j = r.json as unknown as GuessResponse;
-    setVerdict({ score: j.score, speciesCorrect: j.speciesCorrect, orderCorrect: j.orderCorrect, answer: j.answer, streak: j.streak, top: j.top, author: (j as { author?: string }).author ?? null });
+    setVerdict({ score: j.score, speciesCorrect: j.speciesCorrect, orderCorrect: j.orderCorrect, answer: j.answer, streak: j.streak, top: j.top, author: null, fooled: j.fooled, flair: j.flair });
+    goodRef.current = j.speciesCorrect === n && j.orderCorrect;
+    setRevealing(true);
+    sfx.buzz(14);
     void trackEnd(j.score, j.speciesCorrect === n && j.orderCorrect);
   }, [species, order, submitUrl, n]);
 
+  const finishReveal = useCallback(() => {
+    setRevealing(false);
+    sfx.result(goodRef.current);
+    sfx.buzz(goodRef.current ? 40 : 18);
+  }, []);
+
   return (
     <div className="flex flex-col gap-3">
-      <SceneCanvas scene={scene} sel={sel} onPick={setSel} />
+      <SceneCanvas
+        scene={scene}
+        sel={sel}
+        onPick={setSel}
+        reveal={revealing && verdict?.answer ? verdict.answer.order : null}
+        onRevealDone={finishReveal}
+      />
+      {revealing && <p className="text-center text-sm text-slate-500">Watch who walked first&hellip;</p>}
       {!verdict && (
         <>
           <p className="text-sm text-slate-600">Name each trail&apos;s animal, then mark the order they passed (oldest first).</p>
@@ -89,7 +153,10 @@ const Reader = ({
                 <button onClick={() => setSel(t.id)}>Trail {String.fromCharCode(65 + t.id)}</button>
                 <button
                   className={`rounded-full px-3 py-1 text-xs ${order.includes(t.id) ? 'bg-slate-800 text-white' : 'bg-slate-200'}`}
-                  onClick={() => setOrder((o) => (o.includes(t.id) ? o.filter((x) => x !== t.id) : [...o, t.id]))}
+                  onClick={() => {
+                    sfx.tick();
+                    setOrder((o) => (o.includes(t.id) ? o.filter((x) => x !== t.id) : [...o, t.id]));
+                  }}
                 >
                   {order.includes(t.id) ? `Passed #${order.indexOf(t.id) + 1}` : 'Set order'}
                 </button>
@@ -99,6 +166,7 @@ const Reader = ({
                   <button
                     key={o}
                     onClick={() => {
+                      sfx.tick();
                       void trackStart();
                       setSpecies((s) => s.map((v, i) => (i === t.id ? o : v)));
                     }}
@@ -116,7 +184,7 @@ const Reader = ({
           {msg && <p className="text-sm text-red-700">{msg}</p>}
         </>
       )}
-      {verdict && (
+      {verdict && !revealing && (
         <div className="rounded-lg bg-white p-3 text-sm shadow">
           <p className="text-base font-semibold">Score {verdict.score}</p>
           <p>
@@ -128,6 +196,11 @@ const Reader = ({
               {verdict.answer.order.map((i) => String.fromCharCode(65 + i)).join(' → ')}.
             </p>
           )}
+          {verdict.answer && (
+            <button className="mt-2 rounded-full border border-slate-300 px-3 py-1 text-slate-700" onClick={() => setRevealing(true)}>
+              Replay the night
+            </button>
+          )}
           {children?.(verdict)}
         </div>
       )}
@@ -135,27 +208,77 @@ const Reader = ({
   );
 };
 
+const GUIDE = [
+  { title: 'Three animals crossed the snow', body: 'Each trail is one animal. Tap a trail or its letter to light it up and follow it with your eye.' },
+  {
+    title: 'Name each animal',
+    body: 'Hare: two long hind prints land ahead of two small front prints. Fox: a straight line of narrow prints with claw marks. Cat: round prints, no claws. Deer: split hoof, the pointed end shows the direction. Mouse: tiny prints in a bounding line.',
+  },
+  { title: 'Then tell who came first', body: 'Where two trails cross, the newer animal tramples the older prints. Press Set order in the order they passed, oldest first, then lock it in and watch the night replay.' },
+];
+
+const Guide = ({ onClose }: { onClose: () => void }) => {
+  const [i, setI] = useState(0);
+  const g = GUIDE[i] ?? GUIDE[0];
+  const last = i === GUIDE.length - 1;
+  return (
+    <div className="rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm">
+      <p className="text-xs uppercase tracking-wide text-orange-700">
+        How to play {i + 1}/{GUIDE.length}
+      </p>
+      <p className="mt-1 text-base font-semibold">{g?.title}</p>
+      <p className="mt-1 text-slate-700">{g?.body}</p>
+      <div className="mt-2 flex justify-between">
+        <button className="text-slate-500" onClick={onClose}>
+          Skip
+        </button>
+        <button className="rounded-full bg-orange-600 px-4 py-1 font-medium text-white" onClick={() => (last ? onClose() : setI(i + 1))}>
+          {last ? 'Got it' : 'Next'}
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const Today = ({ data }: { data: InitResponse }) => (
   <Reader
     scene={data.scene}
-    played={data.played ? { ...data.played, answer: data.played.answer, streak: data.streak, top: data.top } : null}
+    played={data.played ? { ...data.played, answer: data.played.answer, streak: data.streak, top: data.top, fooled: data.fooled } : null}
     submitUrl="/api/guess"
   >
-    {(v) => (
-      <div className="mt-2">
-        <p className="text-slate-600">
-          Streak: {v.streak ?? data.streak} day{(v.streak ?? data.streak) === 1 ? '' : 's'}. New tracks every day.
-        </p>
-        {(v.top ?? data.top).map((r, i) => (
-          <div key={r.name} className="flex justify-between">
-            <span>
-              {i + 1}. u/{r.name}
-            </span>
-            <span>{r.score}</span>
+    {(v) => {
+      const streak = v.streak ?? data.streak;
+      const fooled = v.fooled ?? data.fooled;
+      return (
+        <div className="mt-2">
+          <p className="text-slate-600">
+            Streak: {streak} day{streak === 1 ? '' : 's'}. New tracks every day.
+          </p>
+          {v.flair && <p className="text-slate-600">Your flair: {v.flair}</p>}
+          {fooled && (
+            <div className="mt-2 rounded-md bg-slate-50 p-2">
+              <p className="font-medium">How {fooled.readers} readers did</p>
+              {fooled.wrong.map((w, i) => (
+                <p key={i} className="text-slate-600">
+                  Trail {String.fromCharCode(65 + i)}: {w}% named it wrong
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="mt-2">
+            {(v.top ?? data.top).map((r, i) => (
+              <div key={r.name} className="flex items-center justify-between py-0.5">
+                <span className="flex items-center gap-2">
+                  {r.avatar ? <img src={r.avatar} alt="" className="h-6 w-6 rounded-full bg-slate-200" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <span className="h-6 w-6 rounded-full bg-slate-200" />}
+                  {i + 1}. u/{r.name}
+                </span>
+                <span>{r.score}</span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-    )}
+        </div>
+      );
+    }}
   </Reader>
 );
 
@@ -303,17 +426,36 @@ export const App = () => {
   const [data, setData] = useState<InitResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [tab, setTab] = useState<'today' | 'visitor' | 'leave'>('today');
+  const [muted, setMuted] = useState(sfx.isMuted());
+  const [guide, setGuide] = useState(false);
 
   useEffect(() => {
     void trackReady();
-    fetch('/api/init').then((r) => r.json() as Promise<InitResponse>).then(setData).catch(() => setErr('Could not load today’s tracks.'));
+    fetch('/api/init').then((r) => r.json() as Promise<InitResponse>).then((d) => {
+        setData(d);
+        setGuide(!d.tutorialSeen && !d.played);
+      })
+      .catch(() => setErr('Could not load today’s tracks.'));
   }, []);
 
   if (err) return <div className="p-6 text-center text-slate-700">{err}</div>;
   if (!data) return <div className="p-6 text-center text-slate-500">Reading the snow&hellip;</div>;
   return (
     <div className="mx-auto flex max-w-md flex-col gap-3 bg-slate-50 p-3 text-slate-800">
-      <h1 className="text-lg font-semibold">What walked here last night?</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-lg font-semibold">What walked here last night?</h1>
+        <button
+          aria-label={muted ? 'Turn sound on' : 'Turn sound off'}
+          className="rounded-full bg-slate-200 px-3 py-1 text-xs"
+          onClick={() => {
+            sfx.setMuted(!muted);
+            setMuted(!muted);
+            if (muted) sfx.tick();
+          }}
+        >
+          {muted ? 'Sound off' : 'Sound on'}
+        </button>
+      </div>
       <div className="flex gap-1 text-sm">
         {([['today', 'Today'], ['visitor', 'Visitor'], ['leave', 'Leave a trail']] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`flex-1 rounded-full py-2 ${tab === k ? 'bg-slate-800 text-white' : 'bg-slate-200'}`}>
@@ -321,6 +463,14 @@ export const App = () => {
           </button>
         ))}
       </div>
+      {guide && tab === 'today' && (
+        <Guide
+          onClose={() => {
+            setGuide(false);
+            void post('/api/tutorial/seen', {});
+          }}
+        />
+      )}
       {tab === 'today' && <Today data={data} />}
       {tab === 'visitor' && <Visitor />}
       {tab === 'leave' && <Editor />}

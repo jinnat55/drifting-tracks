@@ -4,12 +4,20 @@ const store = new Map<string, Map<string, string>>();
 const strs = new Map<string, number>();
 const zs = new Map<string, Map<string, number>>();
 let user = 'alice';
+const flairs: string[] = [];
 const h = (k: string) => {
   if (!store.has(k)) store.set(k, new Map());
   return store.get(k) as Map<string, string>;
 };
 vi.mock('@devvit/web/server', () => ({
-  reddit: { getCurrentUsername: async () => user },
+  context: { subredditName: 'testsub' },
+  reddit: {
+    getCurrentUsername: async () => user,
+    setUserFlair: async (o: { text: string }) => {
+      flairs.push(o.text);
+    },
+    getSnoovatarUrl: async () => undefined,
+  },
   redis: {
     get: async (k: string) => (strs.has(k) ? String(strs.get(k)) : undefined),
     incrBy: async (k: string, n: number) => {
@@ -74,5 +82,22 @@ describe('api', () => {
       expect((await call('/trail/submit', good)).status).toBe(200);
       expect((await call('/trail/submit', good)).status).toBe(409);
     }
+  });
+  it('community stats and streak flair appear once two readers have played', async () => {
+    user = 'dave';
+    const r1 = (await (await call('/guess', { species: ['fox', 'cat', 'deer'], order: [0, 1, 2] })).json()) as { fooled: unknown; flair: string | null };
+    expect(r1.flair).toBe('Tracker - 1-day streak');
+    expect(flairs).toContain('Tracker - 1-day streak');
+    user = 'erin';
+    const r2 = (await (await call('/guess', { species: ['mouse', 'mouse', 'mouse'], order: [2, 1, 0] })).json()) as {
+      fooled: { readers: number; wrong: number[] } | null;
+    };
+    expect(r2.fooled).not.toBeNull();
+    expect((r2.fooled as { readers: number }).readers).toBeGreaterThanOrEqual(2);
+    for (const w of (r2.fooled as { wrong: number[] }).wrong) {
+      expect(w).toBeGreaterThanOrEqual(0);
+      expect(w).toBeLessThanOrEqual(100);
+    }
+    user = 'alice';
   });
 });

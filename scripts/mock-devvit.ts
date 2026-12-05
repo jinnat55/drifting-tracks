@@ -7,7 +7,13 @@ const h = (k: string) => {
   return hashes.get(k) as Map<string, string>;
 };
 export const demoUser = { name: 'jinnat55' };
-export const reddit = { getCurrentUsername: async () => demoUser.name, submitCustomPost: async () => ({ id: 't3_demo' }) };
+export const context = { subredditName: 'drifting_tracks_test' };
+export const reddit = {
+  getCurrentUsername: async () => demoUser.name,
+  submitCustomPost: async () => ({ id: 't3_demo' }),
+  setUserFlair: async () => undefined,
+  getSnoovatarUrl: async () => undefined,
+};
 export const redis = {
   get: async (k: string) => (strs.has(k) ? String(strs.get(k)) : undefined),
   incrBy: async (k: string, n: number) => {

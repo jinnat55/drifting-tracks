@@ -57,3 +57,11 @@ Built with Devvit Web, React, Hono and Devvit Redis.
 ## Credits
 
 Track facts were checked against public field-guide style sources (see `SOURCES.md`). Original artwork drawn in code.
+
+
+## Details that make it feel alive
+
+- **Replay the night:** after you lock in, the animals walk their trails again in the true order, so you can see which prints were trampled by whom.
+- **Sound and vibration:** soft snow crunches and a short jingle, all synthesized in the browser. A Sound on/off button sits at the top.
+- **First-visit guide:** a three-card how-to for new players.
+- **Reddit layer:** streak flair (Tracker, Ranger, Warden), snoovatars on the leaderboard, and a per-trail "how many readers named it wrong" panel to spark discussion. Flair needs the app to have flair permission in the subreddit; if it does not, the game carries on without it.

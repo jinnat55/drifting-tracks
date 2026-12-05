@@ -79,7 +79,7 @@ const stampShape = (ctx: CanvasRenderingContext2D, t: PT, p: Print, s: number) =
   }
 };
 
-const stamp = (ctx: CanvasRenderingContext2D, t: PT, p: Print, k: number, light: number) => {
+const stamp = (ctx: CanvasRenderingContext2D, t: PT, p: Print, k: number, light: number, soft: boolean) => {
   const s = (t.sizeHint * 0.5 * k) / 1.0;
   rot(ctx, p.x * k, p.y * k, p.angle, () => {
     // lit rim (snow edge catching light), then shadowed hollow
@@ -87,17 +87,45 @@ const stamp = (ctx: CanvasRenderingContext2D, t: PT, p: Print, k: number, light:
     ctx.translate(-light * 0.9, -light * 0.9);
     stampShape(ctx, t, p, s * 1.08);
     ctx.translate(light * 0.9, light * 0.9);
+    ctx.shadowColor = 'rgba(40,60,100,0.35)';
+    ctx.shadowBlur = soft ? light * 3 : 0;
     ctx.fillStyle = 'rgba(70,95,140,0.78)';
     stampShape(ctx, t, p, s);
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
     ctx.fillStyle = 'rgba(40,60,100,0.35)';
     ctx.translate(light * 0.5, light * 0.5);
     stampShape(ctx, t, p, s * 0.78);
   });
 };
 
-export const drawScene = (canvas: HTMLCanvasElement, scene: PublicScene, highlight: number | null) => {
+export type Reveal = { order: number[]; t: number };
+export const REVEAL_PER_PRINT = 48;
+export const REVEAL_GAP = 300;
+const REVEAL_TARGET_MS = 3300;
+
+// How many prints of each trail are visible at time t (ms) of the reveal.
+const revealCounts = (scene: PublicScene, order: number[], t: number): { counts: Map<number, number>; total: number } => {
+  const counts = new Map<number, number>();
+  const trails = order.map((id) => scene.trails.find((x) => x.id === id)).filter((x): x is PT => x !== undefined);
+  const totalPrints = trails.reduce((a, tr) => a + tr.prints.length, 0) || 1;
+  // Keep the whole replay near 3 seconds however long the trails are.
+  const per = Math.min(REVEAL_PER_PRINT, Math.max(14, (REVEAL_TARGET_MS - REVEAL_GAP * Math.max(0, trails.length - 1)) / totalPrints));
+  let start = 0;
+  for (const tr of trails) {
+    const n = tr.prints.length;
+    const vis = t < start ? 0 : Math.min(n, Math.floor((t - start) / per) + 1);
+    counts.set(tr.id, vis);
+    start += n * per + REVEAL_GAP;
+  }
+  return { counts, total: start - REVEAL_GAP };
+};
+
+export const revealDuration = (scene: PublicScene, order: number[]): number => revealCounts(scene, order, 0).total;
+
+export const drawScene = (canvas: HTMLCanvasElement, scene: PublicScene, highlight: number | null, reveal?: Reveal | null): { steps: number; done: boolean } => {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return { steps: 0, done: true };
   const size = canvas.width;
   const k = size / scene.width;
   const g = ctx.createLinearGradient(0, 0, size, size);
@@ -118,26 +146,49 @@ export const drawScene = (canvas: HTMLCanvasElement, scene: PublicScene, highlig
   }
   const byId = new Map(scene.trails.map((t) => [t.id, t]));
   const light = Math.max(1, k * 0.35);
-  for (const id of drawOrder(scene)) {
+  const plan = reveal ? revealCounts(scene, reveal.order, reveal.t) : null;
+  const order = reveal ? reveal.order : drawOrder(scene);
+  let steps = 0;
+  const shown = (t: PT): number => {
+    if (!plan) return t.prints.length;
+    return plan.counts.get(t.id) ?? 0;
+  };
+  for (const id of order) {
     const t = byId.get(id);
     if (!t) continue;
+    const n = shown(t);
+    if (n === 0) continue;
+    steps += n;
+    const visible = t.prints.slice(0, n);
     if (highlight === id) {
       ctx.fillStyle = 'rgba(255,170,60,0.18)';
-      for (const p of t.prints) blob(ctx, p.x * k, p.y * k, t.sizeHint * k * 0.9, t.sizeHint * k * 0.9);
+      for (const p of visible) blob(ctx, p.x * k, p.y * k, t.sizeHint * k * 0.9, t.sizeHint * k * 0.9);
     }
     // Fresh snow smoothing: a newer trail wipes the older prints it tramples.
     for (const c of scene.crossings) {
       if (c.top !== id) continue;
       ctx.fillStyle = 'rgba(214,226,243,0.92)';
-      for (const p of t.prints) {
+      for (const p of visible) {
         if (Math.hypot(p.x - c.at.x, p.y - c.at.y) < t.sizeHint * 1.6) blob(ctx, p.x * k, p.y * k, t.sizeHint * k * 0.8, t.sizeHint * k * 0.8);
       }
     }
-    for (const p of t.prints) stamp(ctx, t, p, k, light);
+    for (const p of visible) stamp(ctx, t, p, k, light, !plan || plan.counts.size === 0 || (reveal?.t ?? 0) >= plan.total);
+    // walker marker while this trail is still being laid
+    if (plan && n < t.prints.length) {
+      const head = visible[visible.length - 1];
+      if (head) {
+        const pulse = 0.5 + 0.5 * Math.sin((reveal?.t ?? 0) / 90);
+        ctx.strokeStyle = `rgba(255,120,40,${0.55 + 0.4 * pulse})`;
+        ctx.lineWidth = Math.max(2, k * 0.5);
+        ctx.beginPath();
+        ctx.arc(head.x * k, head.y * k, t.sizeHint * k * (1.1 + 0.25 * pulse), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
   }
-  // owl strike marks
+  // owl strike marks (only once that trail is complete)
   for (const t of scene.trails) {
-    if (!t.struck) continue;
+    if (!t.struck || shown(t) < t.prints.length) continue;
     const last = t.prints[t.prints.length - 1];
     if (!last) continue;
     const cx = (last.x + Math.cos(last.angle) * 7) * k;
@@ -154,11 +205,28 @@ export const drawScene = (canvas: HTMLCanvasElement, scene: PublicScene, highlig
     blob(ctx, 0, 0, 1.2 * k, 1.2 * k);
     ctx.restore();
   }
+  // snow sparkle and soft vignette for depth
+  let sh = scene.seed.length * 4421;
+  for (let i = 0; i < 14; i++) {
+    sh = (sh * 1103515245 + 12345) & 0x7fffffff;
+    const x = (sh % 1000) / 1000;
+    sh = (sh * 1103515245 + 12345) & 0x7fffffff;
+    const y = (sh % 1000) / 1000;
+    const r = size * 0.0022;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillRect(x * size - r * 3, y * size - r * 0.5, r * 6, r);
+    ctx.fillRect(x * size - r * 0.5, y * size - r * 3, r, r * 6);
+  }
+  const vg = ctx.createRadialGradient(size / 2, size / 2, size * 0.45, size / 2, size / 2, size * 0.78);
+  vg.addColorStop(0, 'rgba(120,150,200,0)');
+  vg.addColorStop(1, 'rgba(90,120,175,0.22)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, size, size);
   // trail labels
   ctx.font = `${Math.round(size * 0.04)}px system-ui, sans-serif`;
   for (const t of scene.trails) {
     const p = t.prints[0];
-    if (!p) continue;
+    if (!p || shown(t) === 0) continue;
     ctx.fillStyle = 'rgba(25,40,70,0.9)';
     ctx.beginPath();
     ctx.arc(p.x * k, p.y * k - size * 0.045, size * 0.03, 0, Math.PI * 2);
@@ -168,4 +236,6 @@ export const drawScene = (canvas: HTMLCanvasElement, scene: PublicScene, highlig
     ctx.textBaseline = 'middle';
     ctx.fillText(String.fromCharCode(65 + t.id), p.x * k, p.y * k - size * 0.045);
   }
+  const done = !reveal || !plan || reveal.t >= plan.total;
+  return { steps, done };
 };

@@ -13,7 +13,8 @@ import {
   type Species,
   type UserTrail,
 } from '../../shared/engine';
-import type { ErrorResponse, GuessRequest, GuessResponse, InitResponse } from '../../shared/api';
+import { fooledStats, recordAccuracy, setStreakFlair, withAvatars } from '../core/social';
+import type { BoardRow, ErrorResponse, GuessRequest, GuessResponse, InitResponse } from '../../shared/api';
 
 export const api = new Hono();
 
@@ -26,9 +27,9 @@ const dayBefore = (seed: string): string => {
 
 const isSpecies = (s: unknown): s is Species => typeof s === 'string' && (ALL_SPECIES as readonly string[]).includes(s);
 
-const topBoard = async (seed: string): Promise<{ name: string; score: number }[]> => {
+const topBoard = async (seed: string): Promise<BoardRow[]> => {
   const rows = await redis.zRange(`board:${seed}`, 0, 4, { by: 'rank', reverse: true });
-  return rows.map((r) => ({ name: r.member, score: r.score }));
+  return withAvatars(rows.map((r) => ({ name: r.member, score: r.score })));
 };
 
 const getStreak = async (user: string): Promise<number> => {
@@ -59,7 +60,15 @@ api.get('/init', async (c) => {
     played,
     streak: await getStreak(username),
     top: await topBoard(seed),
+    fooled: await fooledStats(seed, scene.trails.length),
+    tutorialSeen: Boolean(await redis.hGet('tutorial', username)),
   });
+});
+
+api.post('/tutorial/seen', async (c) => {
+  const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+  if (username !== 'anonymous') await redis.hSet('tutorial', { [username]: '1' });
+  return c.json({ ok: true });
 });
 
 api.post('/guess', async (c) => {
@@ -95,6 +104,8 @@ api.post('/guess', async (c) => {
   const [lastDay, lastCount] = prevRaw ? prevRaw.split(':') : ['', '0'];
   const streak = lastDay === dayBefore(seed) ? parseInt(lastCount ?? '0', 10) + 1 : 1;
   await redis.hSet('streak', { [username]: `${seed}:${streak}` });
+  await recordAccuracy(seed, answerOf(scene), body.species);
+  const flair = await setStreakFlair(username, streak);
   const rankRaw = await redis.zRank(`board:${seed}`, username);
   const total = await redis.zCard(`board:${seed}`);
   const rank = rankRaw === undefined ? null : total - rankRaw;
@@ -105,6 +116,8 @@ api.post('/guess', async (c) => {
     streak,
     rank,
     top: await topBoard(seed),
+    fooled: await fooledStats(seed, n),
+    flair,
   });
 });
 
