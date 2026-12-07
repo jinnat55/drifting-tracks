@@ -407,3 +407,12 @@ export const rangerTrail = (day: string): { id: string; trail: UserTrail } => {
   }
   throw new Error('no ranger trail');
 };
+
+// Weekday difficulty ramp: Monday is gentle (2 trails), midweek 3, the weekend 4.
+export const trailCountFor = (seed: string): number => {
+  const d = new Date(`${seed.slice(0, 10)}T00:00:00Z`).getUTCDay();
+  if (Number.isNaN(d)) return 3;
+  if (d === 1) return 2;
+  if (d === 0 || d === 6) return 4;
+  return 3;
+};

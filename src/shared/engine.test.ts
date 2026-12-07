@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateScene, solveScene, toPublic, answerOf, scoreGuess, countOrders, dailySeed, makeRng, rangerTrail } from './engine.ts';
+import { generateScene, solveScene, toPublic, answerOf, scoreGuess, countOrders, dailySeed, makeRng, rangerTrail, trailCountFor } from './engine.ts';
 
 test('same seed gives identical scene', () => {
   assert.deepEqual(generateScene('2026-12-05'), generateScene('2026-12-05'));
@@ -84,5 +84,18 @@ test('ranger trail is solvable for many days', () => {
     const day = `2026-12-${String(d).padStart(2, '0')}`;
     const r = rangerTrail(day);
     assert.equal(composeVisitorScene(`ugc:${r.id}`, r.trail).ok, true);
+  }
+});
+
+test('weekday ramp gives 2, 3 or 4 trails and every size stays uniquely solvable', () => {
+  assert.equal(trailCountFor('2026-12-14'), 2); // Monday
+  assert.equal(trailCountFor('2026-12-16'), 3); // Wednesday
+  assert.equal(trailCountFor('2026-12-13'), 4); // Sunday
+  for (let d = 1; d <= 28; d++) {
+    const seed = `2026-12-${String(d).padStart(2, '0')}`;
+    const n = trailCountFor(seed);
+    const sc = generateScene(seed, n);
+    assert.equal(sc.trails.length, n);
+    assert.equal(solveScene(sc).unique, true);
   }
 });

@@ -53,6 +53,10 @@ const { api } = await import('./api');
 const call = (path: string, body?: unknown) =>
   api.request(path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+const SP = ['fox', 'cat', 'deer', 'hare', 'mouse'];
+const trailsToday = async (): Promise<number> => ((await (await call('/init')).json()) as { scene: { trails: unknown[] } }).scene.trails.length;
+const inOrder = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
+
 describe('api', () => {
   it('init hides the answer', async () => {
     const j = (await (await call('/init')).json()) as { scene: unknown; played: unknown };
@@ -60,7 +64,8 @@ describe('api', () => {
     expect(j.played).toBeNull();
   });
   it('one scored attempt per day and anonymous blocked', async () => {
-    const body = { species: ['fox', 'cat', 'deer'], order: [0, 1, 2] };
+    const n = await trailsToday();
+    const body = { species: SP.slice(0, n), order: inOrder(n) };
     expect((await call('/guess', body)).status).toBe(200);
     expect((await call('/guess', body)).status).toBe(409);
     user = 'anonymous';
@@ -70,7 +75,8 @@ describe('api', () => {
   it('rejects malformed guesses', async () => {
     user = 'bob';
     expect((await call('/guess', { species: ['x'], order: [0] })).status).toBe(400);
-    expect((await call('/guess', { species: ['fox', 'cat', 'deer'], order: [0, 0, 1] })).status).toBe(400);
+    const n = await trailsToday();
+    expect((await call('/guess', { species: SP.slice(0, n), order: Array(n).fill(0) })).status).toBe(400);
   });
   it('trail validate/submit: one per day, unreadable trails rejected without using the slot', async () => {
     user = 'carol';
@@ -85,11 +91,12 @@ describe('api', () => {
   });
   it('community stats and streak flair appear once two readers have played', async () => {
     user = 'dave';
-    const r1 = (await (await call('/guess', { species: ['fox', 'cat', 'deer'], order: [0, 1, 2] })).json()) as { fooled: unknown; flair: string | null };
+    const n = await trailsToday();
+    const r1 = (await (await call('/guess', { species: SP.slice(0, n), order: inOrder(n) })).json()) as { fooled: unknown; flair: string | null };
     expect(r1.flair).toBe('Tracker - 1-day streak');
     expect(flairs).toContain('Tracker - 1-day streak');
     user = 'erin';
-    const r2 = (await (await call('/guess', { species: ['mouse', 'mouse', 'mouse'], order: [2, 1, 0] })).json()) as {
+    const r2 = (await (await call('/guess', { species: Array(n).fill('mouse'), order: inOrder(n).reverse() })).json()) as {
       fooled: { readers: number; wrong: number[] } | null;
     };
     expect(r2.fooled).not.toBeNull();

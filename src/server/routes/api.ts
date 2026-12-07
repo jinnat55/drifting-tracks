@@ -8,6 +8,7 @@ import {
   composeVisitorScene,
   hashSeed,
   rangerTrail,
+  trailCountFor,
   scoreGuess,
   toPublic,
   type Species,
@@ -40,7 +41,7 @@ const getStreak = async (user: string): Promise<number> => {
 api.get('/init', async (c) => {
   const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
   const seed = todaySeed();
-  const scene = generateScene(seed);
+  const scene = generateScene(seed, trailCountFor(seed));
   const key = `played:${seed}`;
   const prev = await redis.hGet(key, username);
   let played: InitResponse['played'] = null;
@@ -78,7 +79,7 @@ api.post('/guess', async (c) => {
   }
   const body = await c.req.json<GuessRequest>();
   const seed = todaySeed();
-  const scene = generateScene(seed);
+  const scene = generateScene(seed, trailCountFor(seed));
   const n = scene.trails.length;
   const validSpecies = Array.isArray(body.species) && body.species.length === n && body.species.every(isSpecies);
   const validOrder =
